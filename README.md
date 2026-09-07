@@ -1,27 +1,99 @@
 # Flood Road Segmentation
 
-Road-flooding segmentation and visual risk reporting built with DeepLabV3+ and Gradio. The demo segments standing water in an uploaded roadway image, overlays the result, and presents a rule-based risk estimate.
+A compact computer-vision prototype for segmenting road flooding from images and turning the segmentation mask into a visual risk report. The project uses a DeepLabV3+-style semantic-segmentation pipeline with a Gradio interface for interactive inference.
 
-## Contents
+## What this project demonstrates
 
-- `train.py` — trains the segmentation model
-- `predict.py` — runs offline inference
-- `app.py` — launches the Gradio interface
-- `Dataset.py` — PyTorch dataset loader
-- `Dataset_Cleaned.py` — dataset preparation helper
+- semantic segmentation for road-flood regions
+- PyTorch dataset preparation and training workflow
+- offline prediction and mask visualization
+- an interactive Gradio demo
+- post-processing that overlays detected water regions and derives a heuristic risk summary
 
-## Quick start
+## Repository layout
 
-```powershell
+```text
+train.py             training entry point
+predict.py           offline inference
+app.py               Gradio demo and visual risk report
+Dataset.py           dataset loader
+Dataset_Cleaned.py   dataset preparation helper
+requirements.txt     Python dependencies
+```
+
+Model weights and training data are intentionally not committed.
+
+## Pipeline
+
+```text
+road image
+   │
+   ▼
+segmentation model
+   │
+   ▼
+flood mask
+   │
+   ├── mask overlay
+   └── heuristic depth / risk summary
+            │
+            ▼
+        Gradio UI
+```
+
+## Setup
+
+Python 3.10+ is recommended.
+
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+## Training
+
+Prepare your dataset using the loaders/helpers in `Dataset.py` and `Dataset_Cleaned.py`, then run:
+
+```bash
+python train.py
+```
+
+The current inference scripts expect a checkpoint named:
+
+```text
+best_flood_model_epoch_50.pth
+```
+
+Keep checkpoints outside Git or download/copy them into the project locally.
+
+## Inference
+
+Offline inference:
+
+```bash
+python predict.py
+```
+
+Interactive demo:
+
+```bash
 python app.py
 ```
 
-`app.py` expects a model file named `best_flood_model_epoch_50.pth` in this directory. Model weights and training data are deliberately excluded from Git. Publish them separately only when their dataset and model licenses permit it.
+The Gradio interface accepts an uploaded roadway image, displays the segmentation overlay, and generates a visual risk summary.
 
-## Important limitation
+## Data and model artifacts
 
-The displayed depth and risk levels are heuristic visual estimates, not calibrated measurements. Do not use them for real-world traffic or emergency decisions.
+Training images, labels, generated outputs, and model weights are excluded through `.gitignore`. If you publish a trained checkpoint separately, make sure the underlying dataset and pretrained weights permit redistribution.
 
+## Limitations
+
+The segmentation output can be useful for experimentation, but the reported depth/risk values are **heuristic visual estimates**, not calibrated physical measurements. Results depend strongly on camera viewpoint, image quality, scene geometry, training distribution, and the model checkpoint.
+
+This project is a research/portfolio prototype and should not be used for emergency response, traffic control, or safety-critical decisions.
+
+## License
+
+MIT License. See `LICENSE`.

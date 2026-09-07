@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Models / checkpoints
+*.pth
+*.pt
+*.ckpt
+
+# Datasets and generated outputs
+dataset/
+Dataset_Cleaned/
+runs/
+outputs/
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

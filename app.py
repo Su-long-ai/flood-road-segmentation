@@ -131,9 +131,6 @@ def web_inference_pipeline(input_pil_img):
 # =====================================================================
 # 4. 搭建大屏 UI 界面 (完美修复原生 HTML 渲染器)
 # =====================================================================
-# ✍️ 根据截图自动同步你的个人专属信息
-YOUR_STUDENT_ID = "202321156080"
-YOUR_NAME = "张亿韬"
 
 theme = gr.themes.Default(primary_hue="blue", secondary_hue="slate").set(
     body_background_fill="#0b0f19",
@@ -156,15 +153,7 @@ with gr.Blocks(theme=theme, title="城市道路积水深度智能自动识别系
         <div style="text-align: center; padding: 15px 0; font-family: 'Microsoft YaHei', sans-serif;">
             <h1 style="color: #00BFFF; margin-bottom: 5px; font-size: 28px; font-weight: bold;">⛈️ 基于交通监控图像的道路积水深度自动识别系统</h1>
             <p style="color: #a0aec0; font-size: 14px; margin-bottom: 15px;">通过大范围道路监控/图像上传，AI 自动完成道路积水高精度轮廓提取，结合几何参照物动态映射绝对深度与防汛红黄绿安全预警。</p>
-
-            <div style="display: inline-block; padding: 8px 24px; 
-                        background: linear-gradient(135deg, #1e293b, #0f172a); 
-                        border: 1.5px solid #00BFFF; border-radius: 30px; 
-                        animation: pulse 2.5s infinite ease-in-out;">
-                <span style="color: #00BFFF; font-weight: bold; font-size: 14px; letter-spacing: 1px;">
-                    🔵 成果所属认证 | 学号：<span style="color: #ffffff; text-decoration: underline;">{YOUR_STUDENT_ID}</span> &nbsp;&nbsp;&nbsp;&nbsp; 核心设计者：<span style="color: #ffffff; font-weight: 900;">{YOUR_NAME}</span>
-                </span>
-            </div>
+            <div style="display: inline-block; padding: 8px 20px; color: #94a3b8; font-size: 13px;">Research prototype · semantic segmentation + heuristic risk reporting</div>
         </div>
         """
     )
@@ -188,14 +177,8 @@ with gr.Blocks(theme=theme, title="城市道路积水深度智能自动识别系
             gr.Markdown("### 🚨 防汛实时体检报告与应急建议")
             out_html = gr.HTML(
                 value="<div style='color:#a0aec0; text-align:center; padding: 20px;'>暂无数据，请在左侧上传路况图像并点击识别按钮</div>")
-
-    # 底部页脚补充双重版权声明
     gr.Markdown(
-        f"""
-        <div style="text-align: center; color: #4a5568; font-size: 12px; margin-top: 25px; border-top: 1px solid #1e293b; padding-top: 10px;">
-            © 项目版权所有: {YOUR_NAME} ({YOUR_STUDENT_ID}) | 基于语义分割网络的道路防汛数字孪生监控大屏
-        </div>
-        """
+        "<div style='text-align:center;color:#4a5568;font-size:12px;margin-top:25px;border-top:1px solid #1e293b;padding-top:10px;'>Research prototype for road-flood segmentation and visual risk reporting.</div>"
     )
 
     # 绑定控制事件
