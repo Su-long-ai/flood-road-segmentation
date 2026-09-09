@@ -1,76 +1,120 @@
+from __future__ import annotations
+
+import argparse
+import random
+from pathlib import Path
+
+import numpy as np
+import segmentation_models_pytorch as smp
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-# 如果没有安装，请先在终端运行: pip install segmentation_models_pytorch
-import segmentation_models_pytorch as smp
-from Dataset import FloodDataset  # 导入你刚刚测试成功的Dataset
 
-# ================= 1. 超参数配置 =================
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-BATCH_SIZE = 8
-EPOCHS = 50
-LEARNING_RATE = 3e-4
-DATASET_PATH = r"G:\code\schoolnet\net\Dataset_Cleaned"
+from Dataset import FloodDataset
+from modeling import build_model, save_checkpoint
 
-print(f"当前训练设备: {DEVICE}")
 
-# ================= 2. 加载数据线 =================
-train_dataset = FloodDataset(DATASET_PATH, split='train')
-val_dataset = FloodDataset(DATASET_PATH, split='val')
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Train a binary road-flood segmentation model.")
+    parser.add_argument("--dataset", type=Path, required=True, help="Prepared dataset root")
+    parser.add_argument("--output-dir", type=Path, default=Path("runs/flood"))
+    parser.add_argument("--encoder", default="efficientnet-b4")
+    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--workers", type=int, default=0)
+    parser.add_argument("--image-size", type=int, default=256)
+    parser.add_argument("--seed", type=int, default=42)
+    return parser.parse_args()
 
-train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
-val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
 
-# ================= 3. 定义效果最好的网络模型 =================
-# 我们采用 DeepLabV3+ 架构，配合在 ImageNet 上预训练过的 efficientnet-b4 骨干网络
-model = smp.DeepLabV3Plus(
-    encoder_name="efficientnet-b4",  # 强大的特征提取器
-    encoder_weights="imagenet",  # 加载预训练权重（效果最好的关键！）
-    in_channels=3,  # 输入RGB三通道
-    classes=1  # 输出1个通道（0背景，1积水，用Sigmoid激活）
-).to(DEVICE)
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-# ================= 4. 配置高端损失函数与优化器 =================
-# 道路积水面积通常不固定，使用单死板的交叉熵效果不好。
-# 这里采用“Dice损失 + BCE损失”的复合魔改版，专门对付不规则边缘和类别不平衡。
-criterion_bce = nn.BCEWithLogitsLoss()
-criterion_dice = smp.losses.DiceLoss(mode='binary')
 
-optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=1e-4)
-# 学习率动态衰减，防止训练后期震荡
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=EPOCHS)
+def evaluate(model, loader, criterion_bce, criterion_dice, device) -> float:
+    model.eval()
+    total = 0.0
+    with torch.no_grad():
+        for images, masks in loader:
+            images = images.to(device)
+            masks = masks.to(device).float().unsqueeze(1)
+            outputs = model(images)
+            total += (criterion_bce(outputs, masks) + criterion_dice(outputs, masks)).item()
+    return total / max(1, len(loader))
 
-# ================= 5. 核心训练循环 =================
-for epoch in range(EPOCHS):
-    model.train()
-    train_loss = 0.0
 
-    for images, masks in train_loader:
-        images = images.to(DEVICE)
-        # 将 mask 转换为 float 并在通道维加上 1，匹配模型输出
-        masks = masks.to(DEVICE).float().unsqueeze(1)
+def main() -> None:
+    args = parse_args()
+    if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0 or args.image_size <= 0:
+        raise ValueError("epochs, batch-size, learning-rate and image-size must be positive")
+    if args.workers < 0:
+        raise ValueError("workers must be non-negative")
 
-        # 前向传播
-        outputs = model(images)
+    seed_everything(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
 
-        # 复合损失计算
-        loss = criterion_bce(outputs, masks) + criterion_dice(outputs, masks)
+    train_dataset = FloodDataset(args.dataset, split="train", image_size=args.image_size)
+    val_dataset = FloodDataset(args.dataset, split="val", image_size=args.image_size)
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=args.workers,
+    )
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=args.workers,
+    )
 
-        # 反向传播与优化
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+    model = build_model(encoder_name=args.encoder, pretrained=True).to(device)
+    criterion_bce = nn.BCEWithLogitsLoss()
+    criterion_dice = smp.losses.DiceLoss(mode="binary")
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=1e-4)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
 
-        train_loss += loss.item()
+    best_val = float("inf")
+    checkpoint = args.output_dir / "best_model.pth"
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        total = 0.0
+        for images, masks in train_loader:
+            images = images.to(device)
+            masks = masks.to(device).float().unsqueeze(1)
+            optimizer.zero_grad(set_to_none=True)
+            outputs = model(images)
+            loss = criterion_bce(outputs, masks) + criterion_dice(outputs, masks)
+            loss.backward()
+            optimizer.step()
+            total += loss.item()
+        scheduler.step()
 
-    scheduler.step()
+        train_loss = total / max(1, len(train_loader))
+        val_loss = evaluate(model, val_loader, criterion_bce, criterion_dice, device)
+        print(f"epoch={epoch} train_loss={train_loss:.4f} val_loss={val_loss:.4f}")
+        if val_loss < best_val:
+            best_val = val_loss
+            save_checkpoint(
+                checkpoint,
+                model,
+                encoder_name=args.encoder,
+                metadata={
+                    "epoch": epoch,
+                    "best_val_loss": best_val,
+                    "image_size": args.image_size,
+                    "seed": args.seed,
+                },
+            )
 
-    # 打印每个 Epoch 的战果
-    avg_train_loss = train_loss / len(train_loader)
-    print(
-        f"Epoch [{epoch + 1}/{EPOCHS}] - Train Loss: {avg_train_loss:.4f} - LR: {optimizer.param_groups[0]['lr']:.6f}")
+    print(f"best_val_loss={best_val:.4f} checkpoint={checkpoint}")
 
-    # 每 10 个 Epoch 保存一次“最强形态”权重
-    if (epoch + 1) % 10 == 0:
-        torch.save(model.state_dict(), f"best_flood_model_epoch_{epoch + 1}.pth")
-        print(f"👉 已将当前最佳模型权重保存至本地！")
+
+if __name__ == "__main__":
+    main()
